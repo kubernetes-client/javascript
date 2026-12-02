@@ -14,6 +14,14 @@
         "typescript-eslint": "^8.58.0"
     },
     "overrides": {
-        "minimatch@^10": "^11.0.8"
+        "@eslint/config-array": {
+            "minimatch": "^11.0.8"
+        },
+        "@typescript-eslint/typescript-estree": {
+            "minimatch": "^11.0.8"
+        },
+        "eslint": {
+            "minimatch": "^11.0.8"
+        }
     }
 }
