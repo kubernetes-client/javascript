@@ -9,10 +9,5 @@
     "devDependencies": {
         "typedoc": "^0.28.0",
         "typescript": "npm:@typescript/typescript6@6.0.2"
-    },
-    "overrides": {
-        "typedoc": {
-            "minimatch": "^11.0.8"
-        }
     }
 }
