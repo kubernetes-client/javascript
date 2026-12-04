@@ -37,11 +37,6 @@
     "typedoc-plugin-markdown": "^4.11.0",
     "typescript": "~5.6.2"
   },
-  "overrides": {
-    "typedoc": {
-      "minimatch": "^11.0.8"
-    }
-  },
   "browserslist": {
     "production": [
       ">0.5%",
