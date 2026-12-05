@@ -89,6 +89,12 @@
         "tsx": "^4.21.0",
         "typescript": "~7.0.2"
     },
+    "overrides": {
+        "test-exclude": {
+            "glob": "^14.0.6",
+            "minimatch": "^11.0.8"
+        }
+    },
     "bugs": {
         "url": "https://github.com/kubernetes-client/javascript/issues"
     },

@@ -12,5 +12,16 @@
         "eslint-plugin-erasable-syntax-only": "^0.4.0",
         "typescript": "npm:@typescript/typescript6@6.0.2",
         "typescript-eslint": "^8.58.0"
+    },
+    "overrides": {
+        "@eslint/config-array": {
+            "minimatch": "^11.0.8"
+        },
+        "@typescript-eslint/typescript-estree": {
+            "minimatch": "^11.0.8"
+        },
+        "eslint": {
+            "minimatch": "^11.0.8"
+        }
     }
 }
