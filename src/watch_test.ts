@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, it } from 'node:test';
-import { deepStrictEqual, rejects, strictEqual } from 'node:assert';
+import { deepStrictEqual, rejects, strictEqual, throws } from 'node:assert';
 import { MockAgent, setGlobalDispatcher, getGlobalDispatcher, type Dispatcher } from 'undici';
 import { KubeConfig } from './config.js';
 import { Cluster, Context, User } from './config_types.js';
@@ -53,6 +53,33 @@ describe('Watch', () => {
     it('should construct correctly', () => {
         const kc = new KubeConfig();
         new Watch(kc);
+    });
+
+    it('should default requestTimeoutMs to 90 seconds', () => {
+        const watch = new Watch(new KubeConfig());
+        strictEqual(watch.requestTimeoutMs, 90_000);
+        strictEqual(Watch.DEFAULT_REQUEST_TIMEOUT_MS, 90_000);
+    });
+
+    it('should accept a custom requestTimeoutMs', () => {
+        const watch = new Watch(new KubeConfig(), { requestTimeoutMs: 120_000 });
+        strictEqual(watch.requestTimeoutMs, 120_000);
+    });
+
+    it('should use the default when requestTimeoutMs is undefined', () => {
+        const watch = new Watch(new KubeConfig(), { requestTimeoutMs: undefined });
+        strictEqual(watch.requestTimeoutMs, 90_000);
+    });
+
+    for (const requestTimeoutMs of [0, -1, NaN, Infinity, -Infinity, 2 ** 31, '1000' as any]) {
+        it(`should reject requestTimeoutMs ${typeof requestTimeoutMs === 'string' ? `'${requestTimeoutMs}'` : String(requestTimeoutMs)}`, () => {
+            throws(() => new Watch(new KubeConfig(), { requestTimeoutMs }), RangeError);
+        });
+    }
+
+    it('should accept the largest timeout setTimeout supports', () => {
+        const watch = new Watch(new KubeConfig(), { requestTimeoutMs: 2 ** 31 - 1 });
+        strictEqual(watch.requestTimeoutMs, 2 ** 31 - 1);
     });
 
     it('should handle error from request stream', async () => {
@@ -330,10 +357,7 @@ describe('Watch', () => {
         const kc = await setupMockSystem(t, (_req: any, _res: any) => {
             // Don't respond - simulate a hanging server
         });
-        const watch = new Watch(kc);
-
-        // NOTE: Hack around the type system to make the timeout shorter
-        (watch as any).requestTimeoutMs = 10;
+        const watch = new Watch(kc, { requestTimeoutMs: 10 });
 
         let doneErr: any;
 
@@ -372,10 +396,7 @@ describe('Watch', () => {
                 }
             }, eventIntervalMs);
         });
-        const watch = new Watch(kc);
-
-        // NOTE: Hack around the type system to make the timeout shorter
-        (watch as any).requestTimeoutMs = requestTimeoutMs;
+        const watch = new Watch(kc, { requestTimeoutMs });
 
         const receivedObjects: any[] = [];
         let doneErr: any;
@@ -406,10 +427,7 @@ describe('Watch', () => {
             res.write(JSON.stringify({ type: 'ADDED', object: { name: 'obj' } }) + '\n');
             // Then stay silent forever.
         });
-        const watch = new Watch(kc);
-
-        // NOTE: Hack around the type system to make the timeout shorter
-        (watch as any).requestTimeoutMs = 100;
+        const watch = new Watch(kc, { requestTimeoutMs: 100 });
 
         const receivedObjects: any[] = [];
         let doneErr: any;
