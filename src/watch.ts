@@ -125,14 +125,12 @@ export class Watch {
                     response.statusText || STATUS_CODES[response.status] || 'Internal Server Error';
                 const status = parseStatus(await response.text().catch(() => ''));
                 const message = (typeof status?.message === 'string' && status.message) || statusText;
-                const error = new ApiException<V1Status | undefined>(
+                throw new ApiException<V1Status | undefined>(
                     response.status,
                     message,
                     status,
                     normalizeResponseHeaders(response),
-                ) as ApiException<V1Status | undefined> & { statusCode: number };
-                error.statusCode = response.status;
-                throw error;
+                );
             }
         } catch (err) {
             doneCallOnce(err);

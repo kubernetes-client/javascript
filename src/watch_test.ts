@@ -80,7 +80,6 @@ describe('Watch', () => {
         strictEqual(doneCalled, true);
         strictEqual(doneErr instanceof ApiException, true);
         strictEqual(doneErr.code, 500);
-        strictEqual(doneErr.statusCode, 500);
         strictEqual(doneErr.body, undefined);
         strictEqual(doneErr.message.split('\n')[1], 'Message: Internal Server Error');
         mockAgent.assertNoPendingInterceptors();
@@ -117,7 +116,6 @@ describe('Watch', () => {
         );
         strictEqual(doneErr instanceof ApiException, true);
         strictEqual(doneErr.code, 403);
-        strictEqual(doneErr.statusCode, 403);
         deepStrictEqual(doneErr.body, status);
         strictEqual(doneErr.headers['content-type'], 'application/json');
         strictEqual(doneErr.message.split('\n')[1], `Message: ${status.message}`);
@@ -145,7 +143,7 @@ describe('Watch', () => {
                 doneErr = err;
             },
         );
-        strictEqual(doneErr.statusCode, 410);
+        strictEqual(doneErr.code, 410);
         deepStrictEqual(doneErr.body, { kind: 'Status', code: 410 });
         strictEqual(doneErr.message.split('\n')[1], 'Message: Gone');
         mockAgent.assertNoPendingInterceptors();
