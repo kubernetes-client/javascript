@@ -1,4 +1,4 @@
-import { fetch } from 'undici';
+import { fetch, type Response } from 'undici';
 import { Readable, Writable } from 'node:stream';
 import { ApiException } from './api.js';
 import { KubeConfig } from './config.js';
@@ -155,26 +155,16 @@ export class Log {
                 }
                 const nodeStream = Readable.fromWeb(response.body as any);
                 nodeStream.pipe(stream);
-            } else if (status === 500) {
-                const v1status = (await response.json()) as V1Status;
-                const v1code = v1status.code;
-                const v1message = v1status.message;
-                if (v1code !== undefined && v1message !== undefined) {
-                    throw new ApiException<undefined | V1Status>(
-                        v1code,
-                        v1message,
+            } else {
+                const v1status = await readStatus(response);
+                if (v1status) {
+                    throw new ApiException<V1Status>(
+                        v1status.code ?? status,
+                        v1status.message,
                         v1status,
                         normalizeResponseHeaders(response),
                     );
-                } else {
-                    throw new ApiException<undefined>(
-                        status,
-                        'Error occurred in log request',
-                        undefined,
-                        normalizeResponseHeaders(response),
-                    );
                 }
-            } else {
                 throw new ApiException<undefined>(
                     status,
                     'Error occurred in log request',
@@ -187,9 +177,21 @@ export class Log {
                 throw err;
             }
 
-            throw new ApiException<undefined>(500, 'Error occurred in log request', undefined, {});
+            throw Object.assign(
+                new ApiException<undefined>(500, 'Error occurred in log request', undefined, {}),
+                { cause: err },
+            );
         }
 
         return controller;
+    }
+}
+
+async function readStatus(response: Response): Promise<(V1Status & { message: string }) | undefined> {
+    try {
+        const body: any = await response.json();
+        return typeof body?.message === 'string' ? body : undefined;
+    } catch {
+        return undefined;
     }
 }
