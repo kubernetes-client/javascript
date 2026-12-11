@@ -2,7 +2,7 @@ import { fetch } from 'undici';
 import { HttpMethod, RequestContext } from './gen/index.js';
 import { KubeConfig } from './config.js';
 import { ApiException, V1Status } from './gen/index.js';
-import { normalizeResponseHeaders } from './util.js';
+import { normalizeResponseHeaders, readStatus } from './util.js';
 
 export interface Usage {
     cpu: string;
@@ -97,25 +97,20 @@ export class Metrics {
                 headers: ctx.getHeaders(),
                 dispatcher: ctx.getDispatcher(),
             });
-            const json = await response.json();
             const { status } = response;
 
             if (status === 200) {
-                return json as T;
+                return (await response.json()) as T;
             }
 
-            if (status === 500) {
-                const v1status = json as V1Status;
-                const v1code = v1status.code;
-                const v1message = v1status.message;
-                if (v1code !== undefined && v1message !== undefined) {
-                    throw new ApiException<undefined | V1Status>(
-                        v1code,
-                        v1message,
-                        v1status,
-                        normalizeResponseHeaders(response),
-                    );
-                }
+            const v1status = await readStatus(response);
+            if (v1status) {
+                throw new ApiException<V1Status>(
+                    v1status.code ?? status,
+                    v1status.message,
+                    v1status,
+                    normalizeResponseHeaders(response),
+                );
             }
 
             throw new ApiException<undefined>(
@@ -128,11 +123,14 @@ export class Metrics {
             if (e instanceof ApiException) {
                 throw e;
             }
-            throw new ApiException<undefined | V1Status>(
-                500,
-                `Error occurred in metrics request: ${e.message}${e.cause ? ': ' + e.cause.message : ''}`,
-                {},
-                {},
+            throw Object.assign(
+                new ApiException<undefined | V1Status>(
+                    500,
+                    `Error occurred in metrics request: ${e.message}${e.cause ? ': ' + e.cause.message : ''}`,
+                    {},
+                    {},
+                ),
+                { cause: e },
             );
         }
     }

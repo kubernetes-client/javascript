@@ -242,6 +242,84 @@ describe('Metrics', () => {
             });
             mockAgent.assertNoPendingInterceptors();
         });
+        it('should pass the V1Status through for any error status', async () => {
+            const response: V1Status = {
+                kind: 'Status',
+                apiVersion: 'v1',
+                metadata: {},
+                status: 'Failure',
+                message: 'the server could not find the requested resource',
+                reason: 'NotFound',
+                code: 404,
+            };
+            const metricsClient = systemUnderTest(testConfigOptions, mockAgent);
+            const pool = mockAgent.get(testConfigOptions.clusters[0].server);
+            pool.intercept({ path: '/apis/metrics.k8s.io/v1beta1/pods', method: 'GET' }).reply(
+                404,
+                JSON.stringify(response),
+                { headers: { 'content-type': 'application/json' } },
+            );
+            await rejects(metricsClient.getPodMetrics(), {
+                code: 404,
+                body: response,
+                message: /the server could not find the requested resource/,
+            });
+            mockAgent.assertNoPendingInterceptors();
+        });
+        it('should use the HTTP status when the V1Status has no code', async () => {
+            const metricsClient = systemUnderTest(testConfigOptions, mockAgent);
+            const pool = mockAgent.get(testConfigOptions.clusters[0].server);
+            pool.intercept({ path: '/apis/metrics.k8s.io/v1beta1/pods', method: 'GET' }).reply(
+                403,
+                JSON.stringify({ message: 'pods.metrics.k8s.io is forbidden' }),
+                { headers: { 'content-type': 'application/json' } },
+            );
+            await rejects(metricsClient.getPodMetrics(), {
+                code: 403,
+                message: /pods.metrics.k8s.io is forbidden/,
+            });
+            mockAgent.assertNoPendingInterceptors();
+        });
+        for (const [status, body] of [
+            [404, '404 page not found'],
+            [500, '<html>bad gateway</html>'],
+            [503, ''],
+            [400, 'null'],
+        ] as const) {
+            it(`should keep status ${status} when the body ${JSON.stringify(body)} is not a V1Status`, async () => {
+                const metricsClient = systemUnderTest(testConfigOptions, mockAgent);
+                const pool = mockAgent.get(testConfigOptions.clusters[0].server);
+                pool.intercept({ path: '/apis/metrics.k8s.io/v1beta1/pods', method: 'GET' }).reply(
+                    status,
+                    body,
+                );
+                await rejects(metricsClient.getPodMetrics(), (e) => {
+                    ok(e instanceof ApiException);
+                    strictEqual(e.code, status);
+                    strictEqual(e.body, undefined);
+                    match(e.message, /Error occurred in metrics request/);
+                    return true;
+                });
+                mockAgent.assertNoPendingInterceptors();
+            });
+        }
+        it('should keep the original error as cause when the request fails', async () => {
+            const networkError = new Error('connect ECONNREFUSED');
+            const metricsClient = systemUnderTest(testConfigOptions, mockAgent);
+            const pool = mockAgent.get(testConfigOptions.clusters[0].server);
+            pool.intercept({ path: '/apis/metrics.k8s.io/v1beta1/pods', method: 'GET' }).replyWithError(
+                networkError,
+            );
+            await rejects(metricsClient.getPodMetrics(), (e: any) => {
+                ok(e instanceof ApiException);
+                strictEqual(e.code, 500);
+                match(e.message, /connect ECONNREFUSED/);
+                ok(e.cause instanceof TypeError);
+                strictEqual(e.cause.cause, networkError);
+                return true;
+            });
+            mockAgent.assertNoPendingInterceptors();
+        });
     });
     describe('getNodeMetrics', () => {
         let mockAgent: MockAgent;

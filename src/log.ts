@@ -1,10 +1,10 @@
-import { fetch, type Response } from 'undici';
+import { fetch } from 'undici';
 import { Readable, Writable } from 'node:stream';
 import { ApiException } from './api.js';
 import { KubeConfig } from './config.js';
 import { HttpMethod, RequestContext } from './gen/http/http.js';
 import { V1Status } from './gen/index.js';
-import { normalizeResponseHeaders } from './util.js';
+import { normalizeResponseHeaders, readStatus } from './util.js';
 
 export interface LogOptions {
     /**
@@ -184,14 +184,5 @@ export class Log {
         }
 
         return controller;
-    }
-}
-
-async function readStatus(response: Response): Promise<(V1Status & { message: string }) | undefined> {
-    try {
-        const body: any = await response.json();
-        return typeof body?.message === 'string' ? body : undefined;
-    } catch {
-        return undefined;
     }
 }
