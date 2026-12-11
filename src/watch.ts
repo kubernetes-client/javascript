@@ -2,8 +2,20 @@ import { STATUS_CODES } from 'node:http';
 import { createInterface } from 'node:readline';
 import { Readable } from 'node:stream';
 import { fetch } from 'undici';
+import { ApiException } from './api.js';
 import { KubeConfig } from './config.js';
 import { HttpMethod, RequestContext } from './gen/http/http.js';
+import { V1Status } from './gen/index.js';
+import { normalizeResponseHeaders } from './util.js';
+
+function parseStatus(text: string): V1Status | undefined {
+    try {
+        const parsed = JSON.parse(text);
+        return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed) ? parsed : undefined;
+    } catch {
+        return undefined;
+    }
+}
 
 export class Watch {
     public static SERVER_SIDE_CLOSE: object = { error: 'Connection closed on server' };
@@ -111,11 +123,14 @@ export class Watch {
             } else {
                 const statusText =
                     response.statusText || STATUS_CODES[response.status] || 'Internal Server Error';
-                const error = new Error(statusText) as Error & {
-                    statusCode: number | undefined;
-                };
-                error.statusCode = response.status;
-                throw error;
+                const status = parseStatus(await response.text().catch(() => ''));
+                const message = (typeof status?.message === 'string' && status.message) || statusText;
+                throw new ApiException<V1Status | undefined>(
+                    response.status,
+                    message,
+                    status,
+                    normalizeResponseHeaders(response),
+                );
             }
         } catch (err) {
             doneCallOnce(err);

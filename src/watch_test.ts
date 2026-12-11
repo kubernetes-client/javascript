@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { deepStrictEqual, rejects, strictEqual } from 'node:assert';
 import { MockAgent, setGlobalDispatcher, getGlobalDispatcher, type Dispatcher } from 'undici';
+import { ApiException } from './api.js';
 import { KubeConfig } from './config.js';
 import { Cluster, Context, User } from './config_types.js';
 import { Watch } from './watch.js';
@@ -77,7 +78,74 @@ describe('Watch', () => {
             },
         );
         strictEqual(doneCalled, true);
-        strictEqual(doneErr.toString(), 'Error: Internal Server Error');
+        strictEqual(doneErr instanceof ApiException, true);
+        strictEqual(doneErr.code, 500);
+        strictEqual(doneErr.body, undefined);
+        strictEqual(doneErr.message.split('\n')[1], 'Message: Internal Server Error');
+        mockAgent.assertNoPendingInterceptors();
+    });
+
+    it('should pass the Status body of an error response to done', async () => {
+        const kc = new KubeConfig();
+        const path = '/api/v1/pods';
+        const status = {
+            kind: 'Status',
+            apiVersion: 'v1',
+            status: 'Failure',
+            reason: 'Forbidden',
+            code: 403,
+            message:
+                'pods is forbidden: User "x" cannot watch resource "pods" in API group "" at the cluster scope',
+        };
+        const pool = mockAgent.get(fakeConfig.clusters[0].server);
+        pool.intercept({ path: `${path}?watch=true`, method: 'GET' }).reply(403, status, {
+            headers: { 'content-type': 'application/json' },
+        });
+
+        Object.assign(kc, fakeConfig);
+        const watch = new Watch(kc);
+
+        let doneErr: any;
+        await watch.watch(
+            path,
+            {},
+            () => {},
+            (err: any) => {
+                doneErr = err;
+            },
+        );
+        strictEqual(doneErr instanceof ApiException, true);
+        strictEqual(doneErr.code, 403);
+        deepStrictEqual(doneErr.body, status);
+        strictEqual(doneErr.headers['content-type'], 'application/json');
+        strictEqual(doneErr.message.split('\n')[1], `Message: ${status.message}`);
+        mockAgent.assertNoPendingInterceptors();
+    });
+
+    it('should fall back to the status text when the error body has no message', async () => {
+        const kc = new KubeConfig();
+        const path = '/api/v1/pods';
+        const pool = mockAgent.get(fakeConfig.clusters[0].server);
+        pool.intercept({ path: `${path}?watch=true`, method: 'GET' }).reply(410, {
+            kind: 'Status',
+            code: 410,
+        });
+
+        Object.assign(kc, fakeConfig);
+        const watch = new Watch(kc);
+
+        let doneErr: any;
+        await watch.watch(
+            path,
+            {},
+            () => {},
+            (err: any) => {
+                doneErr = err;
+            },
+        );
+        strictEqual(doneErr.code, 410);
+        deepStrictEqual(doneErr.body, { kind: 'Status', code: 410 });
+        strictEqual(doneErr.message.split('\n')[1], 'Message: Gone');
         mockAgent.assertNoPendingInterceptors();
     });
 
