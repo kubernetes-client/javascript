@@ -5,13 +5,47 @@ import { fetch } from 'undici';
 import { KubeConfig } from './config.js';
 import { HttpMethod, RequestContext } from './gen/http/http.js';
 
+// Largest delay setTimeout accepts; Node clamps anything larger to 1ms.
+const MAX_TIMEOUT_MS = 2 ** 31 - 1;
+
+/**
+ * Options for {@link Watch}.
+ */
+export interface WatchOptions {
+    /**
+     * Inactivity timeout in milliseconds: the watch is aborted with a `TimeoutError`
+     * when no data arrives for this long, including while waiting for the initial response.
+     *
+     * Must be a positive number no larger than 2^31-1; other values make the
+     * constructor throw a `RangeError`.
+     *
+     * Defaults to 90 seconds (`Watch.DEFAULT_REQUEST_TIMEOUT_MS`), which is above
+     * the 60 second interval at which the API server sends BOOKMARK events when
+     * `allowWatchBookmarks` is set.
+     */
+    requestTimeoutMs?: number;
+}
+
 export class Watch {
     public static SERVER_SIDE_CLOSE: object = { error: 'Connection closed on server' };
+    public static readonly DEFAULT_REQUEST_TIMEOUT_MS = 90_000;
     public config: KubeConfig;
-    private requestTimeoutMs: number = 30000;
+    public readonly requestTimeoutMs: number;
 
-    public constructor(config: KubeConfig) {
+    public constructor(config: KubeConfig, options?: WatchOptions) {
         this.config = config;
+        const requestTimeoutMs = options?.requestTimeoutMs ?? Watch.DEFAULT_REQUEST_TIMEOUT_MS;
+        if (
+            typeof requestTimeoutMs !== 'number' ||
+            !Number.isFinite(requestTimeoutMs) ||
+            requestTimeoutMs <= 0 ||
+            requestTimeoutMs > MAX_TIMEOUT_MS
+        ) {
+            throw new RangeError(
+                `requestTimeoutMs must be a positive number no larger than ${MAX_TIMEOUT_MS}, got ${requestTimeoutMs}`,
+            );
+        }
+        this.requestTimeoutMs = requestTimeoutMs;
     }
 
     // Watch the resource and call provided callback with parsed json object
