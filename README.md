@@ -143,6 +143,12 @@ npm run generate:proto
 `generate-protobuf.sh` fetches and uses upstream `kubernetes-client/gen/proto/generate.sh`
 and `dependencies.sh` directly so the proto source list stays in sync.
 
+## GCP and Azure authentication
+
+The legacy kubeconfig `auth-provider` authenticators for `gcp` and `azure` are no longer supported.
+Use kubeconfig `exec` credential plugins instead: `gke-gcloud-auth-plugin` for GKE and
+`kubelogin` for AKS. Regenerate or convert existing kubeconfigs to use the appropriate plugin.
+
 ## Exec credential plugin policy
 
 Kubeconfig `exec` credential plugins start local processes. By default all plugins are allowed,
