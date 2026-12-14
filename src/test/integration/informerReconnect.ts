@@ -18,7 +18,10 @@ export default async function informerReconnect() {
 
     console.log(`\n=== Informer Reconnect Integration Test (label=${labelValue}) ===`);
 
-    const watch = new Watch(kc);
+    // Short inactivity timeout so the idle watch is aborted and the informer reconnects
+    // well within the wait below; the default (90s) would outlast it.
+    const requestTimeoutMs = 15_000;
+    const watch = new Watch(kc, { requestTimeoutMs });
     const listFn = async (): Promise<V1ConfigMapList> => {
         return coreV1Client.listNamespacedConfigMap({
             namespace,
