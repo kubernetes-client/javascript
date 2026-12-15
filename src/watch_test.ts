@@ -171,7 +171,7 @@ describe('Watch', () => {
             },
         );
         strictEqual(doneErr.code, 410);
-        deepStrictEqual(doneErr.body, { kind: 'Status', code: 410 });
+        strictEqual(doneErr.body, undefined);
         strictEqual(doneErr.message.split('\n')[1], 'Message: Gone');
         mockAgent.assertNoPendingInterceptors();
     });

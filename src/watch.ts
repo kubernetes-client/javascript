@@ -6,16 +6,7 @@ import { ApiException } from './api.js';
 import { KubeConfig } from './config.js';
 import { HttpMethod, RequestContext } from './gen/http/http.js';
 import { V1Status } from './gen/index.js';
-import { normalizeResponseHeaders } from './util.js';
-
-function parseStatus(text: string): V1Status | undefined {
-    try {
-        const parsed = JSON.parse(text);
-        return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed) ? parsed : undefined;
-    } catch {
-        return undefined;
-    }
-}
+import { normalizeResponseHeaders, readStatus } from './util.js';
 
 // Largest delay setTimeout accepts; Node clamps anything larger to 1ms.
 const MAX_TIMEOUT_MS = 2 ** 31 - 1;
@@ -157,11 +148,10 @@ export class Watch {
             } else {
                 const statusText =
                     response.statusText || STATUS_CODES[response.status] || 'Internal Server Error';
-                const status = parseStatus(await response.text().catch(() => ''));
-                const message = (typeof status?.message === 'string' && status.message) || statusText;
+                const status = await readStatus(response);
                 throw new ApiException<V1Status | undefined>(
                     response.status,
-                    message,
+                    status?.message ?? statusText,
                     status,
                     normalizeResponseHeaders(response),
                 );
