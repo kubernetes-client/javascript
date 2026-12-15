@@ -1,4 +1,4 @@
-import { CoreV1Api, V1Container, V1Pod } from './gen/index.js';
+import { CoreV1Api, V1Container, V1Pod, V1Status } from './gen/index.js';
 
 export async function podsForNode(api: CoreV1Api, nodeName: string): Promise<V1Pod[]> {
     const allPods = await api.listPodForAllNamespaces();
@@ -284,6 +284,17 @@ export function normalizeResponseHeaders(response: { headers: { entries(): Itera
     }
 
     return normalizedHeaders;
+}
+
+export async function readStatus(response: {
+    json(): Promise<unknown>;
+}): Promise<(V1Status & { message: string }) | undefined> {
+    try {
+        const body: any = await response.json();
+        return typeof body?.message === 'string' ? body : undefined;
+    } catch {
+        return undefined;
+    }
 }
 
 /**
