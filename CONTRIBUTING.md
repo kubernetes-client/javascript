@@ -14,6 +14,8 @@ All dependencies of this project are expressed in its [`package.json` file](pack
 npm install
 ```
 
+Use npm 11.10.0 or newer when updating `package-lock.json` or `docs/package-lock.json`. Both projects configure npm to wait seven days before selecting newly published dependency versions. If an urgent security fix needs an exception, identify the package, version, and advisory in the pull request.
+
 ### Development Workflow
 
 1. Fork this repo
