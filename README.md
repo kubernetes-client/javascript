@@ -197,7 +197,6 @@ Documentation is built with [Docusaurus](https://docusaurus.io/) and includes:
 
 - SDK Reference (KubeConfig, Watch, Informer, Exec, etc.)
 - Kubernetes API Reference (all API groups)
-- Version selector for historical releases
 - [Kubernetes API Reference](https://kubernetes.io/docs/reference/) — source-of-truth for all Kubernetes client libraries
 
 ## Preview docs locally
@@ -266,10 +265,12 @@ The [1.0.0 release](https://github.com/kubernetes-client/javascript/releases/tag
 
 ## Generated Kubernetes API targets
 
-This table lists the Kubernetes API specification used to generate each client version.
+This table lists the Kubernetes API specification used to generate each client version. To check the
+exact target for the branch or tag you are reading, see `OpenAPI spec version` in the
+[generated model header](src/gen/models/V1Pod.ts#L5).
 
-| Client version | Generated Kubernetes API target |
-| -------------- | ------------------------------- |
+| Client version           | Generated Kubernetes API target |
+| ------------------------ | ------------------------------- |
 | 0.19.0         | 1.27                            |
 | 0.20.0         | 1.28                            |
 | 0.21.0         | 1.29                            |
@@ -279,8 +280,8 @@ This table lists the Kubernetes API specification used to generate each client v
 | 1.2.0          | 1.33                            |
 | 1.3.0          | 1.33                            |
 | 1.4.0          | 1.34                            |
-| 2.0.0–2.0.2    | 1.36                            |
-| 3.0.0          | 1.37                            |
+| 2.0.x                    | 1.36                            |
+| 3.0.0 (unreleased, main) | 1.37                            |
 
 ## Compatibility with clusters
 
