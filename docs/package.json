@@ -29,7 +29,7 @@
   },
   "devDependencies": {
     "@docusaurus/module-type-aliases": "3.9.2",
-    "@docusaurus/tsconfig": "3.9.2",
+    "@docusaurus/tsconfig": "3.10.2",
     "@docusaurus/types": "3.9.2",
     "docusaurus-plugin-typedoc": "^1.4.2",
     "raw-loader": "^4.0.2",
