@@ -11,6 +11,7 @@ const config: Config = {
 
     future: {
         v4: true,
+        faster: false,
     },
 
     url: 'https://kubernetes-client.github.io',
