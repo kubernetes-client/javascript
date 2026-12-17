@@ -18,7 +18,7 @@
     "test": "node --experimental-vm-modules node_modules/.bin/jest scripts/__tests__/transform.test.mjs"
   },
   "dependencies": {
-    "@docusaurus/core": "3.9.2",
+    "@docusaurus/core": "3.10.2",
     "@docusaurus/preset-classic": "3.9.2",
     "@easyops-cn/docusaurus-search-local": "^0.55.1",
     "@mdx-js/react": "^3.0.0",
