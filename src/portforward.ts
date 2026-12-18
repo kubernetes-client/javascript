@@ -2,7 +2,7 @@ import WebSocket from 'isomorphic-ws';
 import querystring from 'node:querystring';
 import stream from 'node:stream';
 
-import { AppsV1Api, CoreV1Api, V1Pod } from './gen/index.js';
+import { AppsV1Api, CoreV1Api, V1LabelSelector, V1Pod } from './gen/index.js';
 import { KubeConfig } from './config.js';
 import { WebSocketHandler, WebSocketInterface } from './web-socket-handler.js';
 
@@ -132,14 +132,14 @@ export class PortForward {
         const appsApi = this.config.makeApiClient(AppsV1Api);
         const deployment = await appsApi.readNamespacedDeployment({ name: deploymentName, namespace });
 
-        if (
-            !deployment.spec?.selector?.matchLabels ||
-            Object.keys(deployment.spec.selector.matchLabels).length === 0
-        ) {
+        const selector = deployment.spec?.selector;
+        const matchLabels = selector?.matchLabels ?? {};
+        const matchExpressions = selector?.matchExpressions ?? [];
+        if (!selector || (Object.keys(matchLabels).length === 0 && matchExpressions.length === 0)) {
             throw new Error(`Deployment ${namespace}/${deploymentName} has no selector defined`);
         }
 
-        const labelSelector = this.buildLabelSelector(deployment.spec.selector.matchLabels);
+        const labelSelector = this.buildDeploymentLabelSelector(selector);
         const pod = await this.getFirstReadyPod(namespace, labelSelector);
 
         return this.portForward(namespace, pod.metadata!.name!, targetPorts, output, err, input, retryCount);
@@ -196,5 +196,39 @@ export class PortForward {
         return Object.entries(labels)
             .map(([key, value]) => `${key}=${value}`)
             .join(',');
+    }
+
+    private buildDeploymentLabelSelector({ matchLabels, matchExpressions }: V1LabelSelector): string {
+        const requirements: string[] = [];
+        if (matchLabels && Object.keys(matchLabels).length > 0) {
+            requirements.push(this.buildLabelSelector(matchLabels));
+        }
+
+        for (const { key, operator, values = [] } of matchExpressions ?? []) {
+            if (!key || key.trim().length === 0) {
+                throw new Error('Label selector expression requires a non-empty key');
+            }
+
+            switch (operator) {
+                case 'In':
+                case 'NotIn':
+                    if (!Array.isArray(values) || values.length === 0) {
+                        throw new Error(`Operator ${operator} requires non-empty values`);
+                    }
+                    requirements.push(`${key} ${operator.toLowerCase()} (${values.join(',')})`);
+                    break;
+                case 'Exists':
+                case 'DoesNotExist':
+                    if (!Array.isArray(values) || values.length > 0) {
+                        throw new Error(`Operator ${operator} does not accept values`);
+                    }
+                    requirements.push(operator === 'Exists' ? key : `!${key}`);
+                    break;
+                default:
+                    throw new Error(`Unsupported label selector operator: ${operator}`);
+            }
+        }
+
+        return requirements.join(',');
     }
 }
