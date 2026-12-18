@@ -25,7 +25,7 @@ describe('Log', () => {
         config.addCluster({
             name: 'foo',
             server: 'https://example.com',
-            caData: 'certificate-authority-data',
+            // A custom CA creates a dedicated dispatcher and bypasses the global MockAgent.
             skipTLSVerify: false,
         });
         config.addContext({
