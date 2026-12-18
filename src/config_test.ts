@@ -277,6 +277,46 @@ describe('KubeConfig', () => {
     });
 
     describe('applyHTTPSOptions', () => {
+        it('should apply cluster CA and skip TLS verification when the context has no user', async () => {
+            const kc = new KubeConfig();
+            kc.loadFromFile(kcNoUserFileName);
+            strictEqual(kc.getCurrentUser(), null);
+
+            const opts: https.RequestOptions = {};
+            await kc.applyToHTTPSOptions(opts);
+
+            deepStrictEqual(opts.ca, Buffer.from('CADATA2'));
+            strictEqual(opts.rejectUnauthorized, false);
+            strictEqual(opts.cert, undefined);
+            strictEqual(opts.key, undefined);
+            strictEqual(opts.auth, undefined);
+            strictEqual(opts.headers, undefined);
+        });
+
+        it('should apply tls-server-name with default TLS verification when the context has no user', async () => {
+            const kc = new KubeConfig();
+            kc.loadFromString(`
+clusters:
+- name: cluster
+  cluster:
+    server: https://kube.example.com
+    tls-server-name: kube.example2.com
+    insecure-skip-tls-verify: false
+contexts:
+- name: context
+  context:
+    cluster: cluster
+current-context: context
+`);
+            strictEqual(kc.getCurrentUser(), null);
+
+            const opts: https.RequestOptions = {};
+            await kc.applyToHTTPSOptions(opts);
+
+            strictEqual(opts.servername, 'kube.example2.com');
+            strictEqual(opts.rejectUnauthorized, undefined);
+        });
+
         it('should apply tls-server-name to https.RequestOptions', async () => {
             const kc = new KubeConfig();
             kc.loadFromFile(kcTlsServerNameFileName);
