@@ -54,26 +54,7 @@ The `KubeConfig` class provides several ways to load your configuration:
 
 ## Compatibility
 
-Starting with release `0.13.0`, the minor version of this library tracks the minor Kubernetes API version it was generated from.
-
-| client version | older versions | 1.28 | 1.29 | 1.30 | 1.31 | 1.32 | 1.33 | 1.34 |
-| -------------- | -------------- | ---- | ---- | ---- | ---- | ---- | ---- | ---- |
-| 0.19.x         | -              | ✓    | x    | x    | x    | x    | x    | x    |
-| 0.20.x         | -              | +    | ✓    | x    | x    | x    | x    | x    |
-| 0.21.x         | -              | +    | +    | ✓    | x    | x    | x    | x    |
-| 0.22.x         | -              | +    | +    | +    | ✓    | x    | x    | x    |
-| 1.0.x          | -              | +    | +    | +    | +    | ✓    | x    | x    |
-| 1.1.x          | -              | +    | +    | +    | +    | ✓    | x    | x    |
-| 1.2.x          | -              | +    | +    | +    | +    | +    | ✓    | x    |
-| 1.3.x          | -              | +    | +    | +    | +    | +    | ✓    | x    |
-| 1.4.x          | -              | +    | +    | +    | +    | +    | +    | ✓    |
-
-**Key:**
-
-- `✓` Exactly the same features / API objects.
-- `+` Client has more features than the cluster, common features work.
-- `-` Cluster has features client can't use yet.
-- `x` No guarantee of support (outside the n-2 version support window).
+Client and Kubernetes version numbers do not match. To find the API specification used to generate your client, see the [Kubernetes API targets by client version](https://github.com/kubernetes-client/javascript/blob/main/README.md#generated-kubernetes-api-targets). Compatibility with a particular cluster depends on the APIs your application uses.
 
 ## Links
 
