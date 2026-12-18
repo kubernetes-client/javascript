@@ -82,6 +82,109 @@ describe('Watch', () => {
         strictEqual(watch.requestTimeoutMs, 2 ** 31 - 1);
     });
 
+    it('skips authentication and the request when the caller signal is already aborted', async (t) => {
+        const kc = Object.assign(new KubeConfig(), fakeConfig);
+        const auth = t.mock.method(kc, 'applySecurityAuthentication');
+        const done = t.mock.fn();
+        const signal = AbortSignal.abort();
+        const controller = await new Watch(kc).watch('/pods', {}, () => {}, done, { signal });
+
+        strictEqual(auth.mock.callCount(), 0);
+        strictEqual(controller.signal.aborted, true);
+        strictEqual(done.mock.callCount(), 1);
+        strictEqual(done.mock.calls[0].arguments[0], signal.reason);
+    });
+
+    it(
+        'passes cancellation to pending authentication without sending a request',
+        { timeout: 5000 },
+        async (t) => {
+            let requests = 0;
+            const kc = await setupMockSystem(t, (_req, res) => {
+                requests++;
+                res.end();
+            });
+            const started = deferred();
+            const caller = new AbortController();
+            const done = t.mock.fn();
+            kc.applySecurityAuthentication = async (ctx) => {
+                const signal = ctx.getSignal()!;
+                const stopped = deferred();
+                signal.addEventListener('abort', () => stopped.resolve(), { once: true });
+                started.resolve();
+                await stopped.promise;
+                signal.throwIfAborted();
+            };
+
+            const pending = new Watch(kc).watch('/pods', {}, () => {}, done, { signal: caller.signal });
+            await started.promise;
+            caller.abort(new Error('stop watch'));
+            const controller = await pending;
+            strictEqual(controller.signal.aborted, true);
+            strictEqual(requests, 0);
+            strictEqual(done.mock.callCount(), 1);
+            strictEqual(done.mock.calls[0].arguments[0], caller.signal.reason);
+        },
+    );
+
+    it('cancels a request before the server sends headers', { timeout: 5000 }, async (t) => {
+        const received = deferred();
+        const closed = deferred();
+        const kc = await setupMockSystem(t, (_req, res) => {
+            res.once('close', () => closed.resolve());
+            received.resolve();
+        });
+        const caller = new AbortController();
+        const done = t.mock.fn();
+        const pending = new Watch(kc).watch('/pods', {}, () => {}, done, { signal: caller.signal });
+        await received.promise;
+        caller.abort();
+        await pending;
+        await closed.promise;
+        strictEqual(done.mock.callCount(), 1);
+        strictEqual(done.mock.calls[0].arguments[0], caller.signal.reason);
+    });
+
+    it('cancels an established stream with the caller signal', { timeout: 5000 }, async (t) => {
+        const closed = deferred();
+        const kc = await setupMockSystem(t, (_req, res) => {
+            res.once('close', () => closed.resolve());
+            res.flushHeaders();
+        });
+        const caller = new AbortController();
+        const finished = deferred();
+        const reasons: unknown[] = [];
+        const controller = await new Watch(kc).watch(
+            '/pods',
+            {},
+            () => {},
+            (err) => {
+                reasons.push(err);
+                finished.resolve();
+            },
+            { signal: caller.signal },
+        );
+
+        caller.abort(new Error('stop streaming'));
+        await Promise.all([closed.promise, finished.promise]);
+        strictEqual(controller.signal.aborted, true);
+        deepStrictEqual(reasons, [caller.signal.reason]);
+    });
+
+    it('still rejects ordinary authentication failures without calling done', async (t) => {
+        const kc = Object.assign(new KubeConfig(), fakeConfig);
+        const error = new Error('authentication failed');
+        kc.applySecurityAuthentication = async () => {
+            throw error;
+        };
+        const done = t.mock.fn();
+        await rejects(
+            new Watch(kc).watch('/pods', {}, () => {}, done),
+            (err) => err === error,
+        );
+        strictEqual(done.mock.callCount(), 0);
+    });
+
     it('should handle error from request stream', async () => {
         const kc = new KubeConfig();
         const path = '/some/path/to/object?watch=true';
