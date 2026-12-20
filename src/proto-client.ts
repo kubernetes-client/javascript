@@ -92,7 +92,7 @@ export class ProtoClient {
             throw new Error('No active cluster!');
         }
 
-        const url = new URL(requestPath, cluster.server);
+        const url = new URL(cluster.server + requestPath);
         const headers: Record<string, string> = {
             Accept: PROTO_MEDIA_TYPE,
         };
