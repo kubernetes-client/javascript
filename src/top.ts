@@ -119,16 +119,18 @@ export async function topPods(api: CoreV1Api, metrics: Metrics, namespace?: stri
 
     const [podMetrics, podList] = await Promise.all([metrics.getPodMetrics(namespace), getPodList()]);
 
-    // Create a map of pod names to their metric usage
-    // to make it easier to look up when we need it later
+    // Create a map of pods to their metric usage to make it easier to look up
+    // when we need it later. Pod names are only unique within a namespace, so
+    // the key includes both.
+    const podKey = (namespace: string | undefined, name: string | undefined) => `${namespace}/${name}`;
     const podMetricsMap = podMetrics.items.reduce((accum, next) => {
-        accum.set(next.metadata.name, next);
+        accum.set(podKey(next.metadata.namespace, next.metadata.name), next);
         return accum;
     }, new Map<string, PodMetric>());
 
     const result: PodStatus[] = [];
     for (const pod of podList.items) {
-        const podMetric = podMetricsMap.get(pod.metadata!.name!);
+        const podMetric = podMetricsMap.get(podKey(pod.metadata!.namespace, pod.metadata!.name));
 
         const containerStatuses: ContainerStatus[] = [];
         let currentPodCPU: number | bigint = 0;
