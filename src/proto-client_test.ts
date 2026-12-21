@@ -40,6 +40,35 @@ describe('ProtoClient', () => {
         );
     });
 
+    it('keeps the path of the cluster server URL', async () => {
+        const responseBody = wrapUnknown({
+            apiVersion: 'v1',
+            kind: 'ConfigMap',
+            raw: Buffer.from('ok', 'utf8'),
+        });
+        let requestedUrl: string | undefined;
+
+        await withProtoServer(
+            (req, res) => {
+                requestedUrl = req.url;
+                res.writeHead(200, { 'Content-Type': PROTO_MEDIA_TYPE });
+                res.end(responseBody);
+            },
+            async (url) => {
+                const client = new ProtoClient(makeKubeConfig(`${url}/k8s/clusters/c-abc`));
+                await client.get(
+                    (bytes: Uint8Array) => Buffer.from(bytes).toString('utf8'),
+                    '/api/v1/namespaces/default/configmaps/foo?resourceVersion=0',
+                );
+
+                strictEqual(
+                    requestedUrl,
+                    '/k8s/clusters/c-abc/api/v1/namespaces/default/configmaps/foo?resourceVersion=0',
+                );
+            },
+        );
+    });
+
     it('decodes status responses into status objects', async () => {
         const statusPayload = Status.encode({
             status: 'Failure',
