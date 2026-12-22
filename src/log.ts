@@ -75,8 +75,9 @@ export function AddOptionsToSearchParams(
         }
         searchParams.set('sinceTime', options?.sinceTime);
     }
-    if (options?.tailLines) {
-        searchParams.set('tailLines', options?.tailLines?.toString() || 'false');
+    // tailLines: 0 is valid (show no earlier lines, e.g. only new lines when following)
+    if (options?.tailLines !== undefined) {
+        searchParams.set('tailLines', options.tailLines.toString());
     }
     searchParams.set('timestamps', options?.timestamps?.toString() || 'false');
     return searchParams;
