@@ -105,6 +105,29 @@ spec:
             undefined,
         );
     });
+    it('should skip empty documents when loading all', () => {
+        const yaml =
+            '---\n' +
+            'apiVersion: v1\n' +
+            'kind: Namespace\n' +
+            'metadata:\n' +
+            '  name: some-namespace\n' +
+            '---\n' +
+            '# only a comment\n' +
+            '---\n' +
+            'apiVersion: v1\n' +
+            'kind: Pod\n' +
+            'metadata:\n' +
+            '  name: some-pod\n' +
+            '---\n';
+        const objects = loadAllYaml(yaml);
+
+        strictEqual(objects.length, 2);
+        strictEqual(objects[0].kind, 'Namespace');
+        strictEqual(objects[0].metadata.name, 'some-namespace');
+        strictEqual(objects[1].kind, 'Pod');
+        strictEqual(objects[1].metadata.name, 'some-pod');
+    });
     it('should round trip successfully', () => {
         const expected = {
             metadata: {
