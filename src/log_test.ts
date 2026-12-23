@@ -315,6 +315,11 @@ describe('Log', () => {
             AddOptionsToSearchParams(options, searchParams);
             strictEqual(searchParams.get('sinceTime'), sinceTime);
         });
+        it('should send tailLines when it is 0', () => {
+            const searchParams = new URLSearchParams();
+            AddOptionsToSearchParams({ follow: true, tailLines: 0 }, searchParams);
+            strictEqual(searchParams.get('tailLines'), '0');
+        });
         it('should use defaults for', () => {
             const searchParams = new URLSearchParams();
             const options: LogOptions = {};
