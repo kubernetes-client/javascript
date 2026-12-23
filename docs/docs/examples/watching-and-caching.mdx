@@ -16,21 +16,40 @@ Install the client: `npm install @kubernetes/client-node`. These examples requir
 
 import WatchExample from '!!raw-loader!../../../examples/typescript/watch/watch-example.ts';
 
-<CodeBlock language="ts" title="examples/typescript/watch/watch-example.ts">{WatchExample}</CodeBlock>
+<CodeBlock language="ts" title="examples/typescript/watch/watch-example.ts">
+    {WatchExample}
+</CodeBlock>
+
+To cancel even while the watch is authenticating or waiting for the server to send headers, pass a signal when starting it:
+
+```ts
+const caller = new AbortController();
+const pending = watch.watch('/api/v1/pods', {}, onEvent, onDone, { signal: caller.signal });
+// For example, when the application shuts down:
+caller.abort();
+await pending;
+```
+
 ## Informer
 
 Informers provide a higher-level abstraction over watches with automatic reconnection and a local cache.
 
 import InformerExample from '!!raw-loader!../../../examples/typescript/informer/informer.ts';
 
-<CodeBlock language="ts" title="examples/typescript/informer/informer.ts">{InformerExample}</CodeBlock>
+<CodeBlock language="ts" title="examples/typescript/informer/informer.ts">
+    {InformerExample}
+</CodeBlock>
 ## Informer with Label Selector
 
 import InformerLabel from '!!raw-loader!../../../examples/typescript/informer/informer-with-label-selector.ts';
 
-<CodeBlock language="ts" title="examples/typescript/informer/informer-with-label-selector.ts">{InformerLabel}</CodeBlock>
+<CodeBlock language="ts" title="examples/typescript/informer/informer-with-label-selector.ts">
+    {InformerLabel}
+</CodeBlock>
 ## Cache
 
 import CacheExample from '!!raw-loader!../../../examples/cache-example.js';
 
-<CodeBlock language="js" title="examples/cache-example.js">{CacheExample}</CodeBlock>
+<CodeBlock language="js" title="examples/cache-example.js">
+    {CacheExample}
+</CodeBlock>
