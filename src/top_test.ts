@@ -52,6 +52,7 @@ const bestEffortPodList: V1Pod[] = [
     {
         metadata: {
             name: 'dice-roller-7c76898b4d-shm9p',
+            namespace: 'default',
         },
         spec: {
             containers: [
@@ -67,6 +68,7 @@ const podList: V1Pod[] = [
     {
         metadata: {
             name: 'dice-roller-7c76898b4d-shm9p',
+            namespace: 'default',
         },
         spec: {
             containers: [
@@ -93,6 +95,7 @@ const podList: V1Pod[] = [
     {
         metadata: {
             name: 'other-pod-7c76898b4e-12kj',
+            namespace: 'default',
         },
         spec: {
             containers: [
@@ -362,6 +365,44 @@ describe('Top', () => {
                 new CurrentResourceUsage(0, BigInt('157286400'), BigInt('209715200')),
             );
             deepStrictEqual(result[1].Containers, []);
+            mockAgent.assertNoPendingInterceptors();
+        });
+        it('should match pod metrics by namespace as well as name', async () => {
+            const podMetric = (namespace: string, cpu: string) => ({
+                metadata: {
+                    name: 'web',
+                    namespace,
+                    selfLink: `/apis/metrics.k8s.io/v1beta1/namespaces/${namespace}/pods/web`,
+                    creationTimestamp: '2021-09-26T11:57:27Z',
+                },
+                timestamp: '2021-09-26T11:57:21Z',
+                window: '30s',
+                containers: [{ name: 'nginx', usage: { cpu, memory: '1Ki' } }],
+            });
+            const pod = (namespace: string): V1Pod => ({
+                metadata: { name: 'web', namespace },
+                spec: { containers: [{ name: 'nginx' }] },
+            });
+            const pool = mockAgent.get(testConfigOptions.clusters[0].server);
+            pool.intercept({ path: '/apis/metrics.k8s.io/v1beta1/pods', method: 'GET' }).reply(
+                200,
+                JSON.stringify({
+                    ...emptyPodMetrics,
+                    items: [podMetric('team-a', '100m'), podMetric('team-b', '300m')],
+                }),
+                { headers: { 'content-type': 'application/json' } },
+            );
+            pool.intercept({ path: '/api/v1/pods', method: 'GET' }).reply(
+                200,
+                JSON.stringify({ items: [pod('team-a'), pod('team-b')] }),
+                { headers: { 'content-type': 'application/json' } },
+            );
+            const result = await topPodsFunc();
+            strictEqual(result.length, 2);
+            strictEqual(result[0].Pod.metadata!.namespace, 'team-a');
+            strictEqual(result[0].CPU.CurrentUsage, 0.1);
+            strictEqual(result[1].Pod.metadata!.namespace, 'team-b');
+            strictEqual(result[1].CPU.CurrentUsage, 0.3);
             mockAgent.assertNoPendingInterceptors();
         });
         it('should sum pod memory requests independently from limits', async () => {
