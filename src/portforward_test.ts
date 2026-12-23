@@ -6,7 +6,16 @@ import { anyFunction, anything, capture, instance, mock, verify, when } from 'ts
 import { KubeConfig } from './config.js';
 import { PortForward } from './portforward.js';
 import { WebSocketHandler, WebSocketInterface } from './web-socket-handler.js';
-import { CoreV1Api, AppsV1Api, V1Service, V1Deployment, V1Pod, V1PodStatus } from './gen/index.js';
+import {
+    CoreV1Api,
+    AppsV1Api,
+    V1Service,
+    V1Deployment,
+    V1LabelSelector,
+    V1LabelSelectorRequirement,
+    V1Pod,
+    V1PodStatus,
+} from './gen/index.js';
 
 describe('PortForward', () => {
     it('should correctly port-forward to a url', async () => {
@@ -302,104 +311,214 @@ describe('PortForward', () => {
         );
     });
 
-    it('should port-forward to a deployment by resolving to the first ready pod', async () => {
-        const kc: KubeConfig = mock(KubeConfig);
-        const mockAppsApi: AppsV1Api = mock(AppsV1Api);
-        const mockCoreApi: CoreV1Api = mock(CoreV1Api);
-        const mockWebSocket: WebSocketInterface = mock(WebSocketHandler);
+    describe('portForwardDeployment', () => {
+        function setupDeployment(selector?: V1LabelSelector) {
+            const kc: KubeConfig = mock(KubeConfig);
+            const mockAppsApi: AppsV1Api = mock(AppsV1Api);
+            const mockCoreApi: CoreV1Api = mock(CoreV1Api);
+            const mockWebSocket: WebSocketInterface = mock(WebSocketHandler);
 
-        when(kc.makeApiClient(AppsV1Api)).thenReturn(instance(mockAppsApi));
-        when(kc.makeApiClient(CoreV1Api)).thenReturn(instance(mockCoreApi));
+            when(kc.makeApiClient(AppsV1Api)).thenReturn(instance(mockAppsApi));
+            when(kc.makeApiClient(CoreV1Api)).thenReturn(instance(mockCoreApi));
 
-        const deploymentMock: V1Deployment = {
-            apiVersion: 'apps/v1',
-            kind: 'Deployment',
-            metadata: { name: 'test-deployment', namespace: 'default' },
-            spec: {
-                selector: {
-                    matchLabels: {
-                        app: 'test-app',
-                        env: 'prod',
+            const deploymentMock: V1Deployment = {
+                apiVersion: 'apps/v1',
+                kind: 'Deployment',
+                metadata: { name: 'test-deployment', namespace: 'default' },
+                spec: {
+                    ...(selector === undefined ? {} : { selector }),
+                    template: {
+                        metadata: { labels: { app: 'test-app', env: 'prod' } },
+                        spec: { containers: [] },
                     },
-                },
-                template: {
-                    metadata: { labels: { app: 'test-app', env: 'prod' } },
-                    spec: { containers: [] },
-                },
-            },
-        };
+                } as V1Deployment['spec'],
+            };
+            when(mockAppsApi.readNamespacedDeployment(anything())).thenResolve(deploymentMock);
 
-        const podMock: V1Pod = {
-            apiVersion: 'v1',
-            kind: 'Pod',
-            metadata: { name: 'test-app-deploy-1', namespace: 'default' },
-            status: {
-                conditions: [
-                    {
-                        type: 'Ready',
-                        status: 'True',
-                    } as { type: string; status: string },
-                ],
-            } as V1PodStatus,
-        };
+            const portForward = new PortForward(instance(kc), true, instance(mockWebSocket));
+            return { portForward, mockCoreApi, mockWebSocket };
+        }
 
-        when(mockAppsApi.readNamespacedDeployment(anything())).thenResolve(deploymentMock);
-        when(mockCoreApi.listNamespacedPod(anything())).thenResolve({
-            items: [podMock],
-        });
-
-        const portForward = new PortForward(instance(kc), true, instance(mockWebSocket));
-        const osStream = new WritableStreamBuffer();
-        const errStream = new WritableStreamBuffer();
-        const isStream = new ReadableStreamBuffer();
-
-        await portForward.portForwardDeployment(
-            'default',
-            'test-deployment',
-            [8080],
-            osStream,
-            errStream,
-            isStream,
-        );
-
-        const path = `/api/v1/namespaces/default/pods/test-app-deploy-1/portforward?ports=8080`;
-        verify(mockWebSocket.connect(path, null, anyFunction())).called();
-    });
-
-    it('should throw error when deployment has no selector', async () => {
-        const kc: KubeConfig = mock(KubeConfig);
-        const mockAppsApi: AppsV1Api = mock(AppsV1Api);
-
-        when(kc.makeApiClient(AppsV1Api)).thenReturn(instance(mockAppsApi));
-
-        const deploymentMock: V1Deployment = {
-            apiVersion: 'apps/v1',
-            kind: 'Deployment',
-            metadata: { name: 'test-deployment', namespace: 'default' },
-            spec: {
-                selector: {
-                    matchLabels: undefined,
-                },
-                template: {
-                    metadata: { labels: {} },
-                    spec: { containers: [] },
-                },
-            },
-        };
-
-        when(mockAppsApi.readNamespacedDeployment(anything())).thenResolve(deploymentMock);
-
-        const portForward = new PortForward(instance(kc));
-        const osStream = new WritableStreamBuffer();
-        const isStream = new ReadableStreamBuffer();
-
-        await rejects(
-            portForward.portForwardDeployment('default', 'test-deployment', [8080], osStream, null, isStream),
+        const selectorCases: { name: string; selector: V1LabelSelector; expectedSelector: string }[] = [
             {
-                name: 'Error',
-                message: 'Deployment default/test-deployment has no selector defined',
+                name: 'matchLabels only',
+                selector: { matchLabels: { app: 'test-app', env: 'prod' } },
+                expectedSelector: 'app=test-app,env=prod',
             },
-        );
+            {
+                name: 'In',
+                selector: { matchExpressions: [{ key: 'env', operator: 'In', values: ['prod', 'staging'] }] },
+                expectedSelector: 'env in (prod,staging)',
+            },
+            {
+                name: 'NotIn',
+                selector: {
+                    matchExpressions: [{ key: 'tier', operator: 'NotIn', values: ['frontend', 'backend'] }],
+                },
+                expectedSelector: 'tier notin (frontend,backend)',
+            },
+            {
+                name: 'Exists',
+                selector: { matchExpressions: [{ key: 'debug', operator: 'Exists' }] },
+                expectedSelector: 'debug',
+            },
+            {
+                name: 'DoesNotExist',
+                selector: { matchExpressions: [{ key: 'deprecated', operator: 'DoesNotExist', values: [] }] },
+                expectedSelector: '!deprecated',
+            },
+            {
+                name: 'matchLabels and matchExpressions',
+                selector: {
+                    matchLabels: { app: 'test-app', env: 'prod' },
+                    matchExpressions: [
+                        { key: 'tier', operator: 'In', values: ['api', 'worker'] },
+                        { key: 'debug', operator: 'DoesNotExist' },
+                    ],
+                },
+                expectedSelector: 'app=test-app,env=prod,tier in (api,worker),!debug',
+            },
+            {
+                name: 'matchExpressions with empty matchLabels',
+                selector: {
+                    matchLabels: {},
+                    matchExpressions: [
+                        { key: 'env', operator: 'NotIn', values: ['dev'] },
+                        { key: 'enabled', operator: 'Exists' },
+                    ],
+                },
+                expectedSelector: 'env notin (dev),enabled',
+            },
+        ];
+
+        for (const { name, selector, expectedSelector } of selectorCases) {
+            it(`should port-forward to a ready pod using ${name}`, async () => {
+                const { portForward, mockCoreApi, mockWebSocket } = setupDeployment(selector);
+                const podMock: V1Pod = {
+                    apiVersion: 'v1',
+                    kind: 'Pod',
+                    metadata: { name: 'test-app-deploy-1', namespace: 'default' },
+                    status: { conditions: [{ type: 'Ready', status: 'True' }] },
+                };
+                when(mockCoreApi.listNamespacedPod(anything())).thenResolve({ items: [podMock] });
+
+                await portForward.portForwardDeployment(
+                    'default',
+                    'test-deployment',
+                    [8080],
+                    new WritableStreamBuffer(),
+                    new WritableStreamBuffer(),
+                    new ReadableStreamBuffer(),
+                );
+
+                const [request] = capture(mockCoreApi.listNamespacedPod).last();
+                strictEqual(request.namespace, 'default');
+                strictEqual(request.labelSelector, expectedSelector);
+
+                const path = '/api/v1/namespaces/default/pods/test-app-deploy-1/portforward?ports=8080';
+                verify(mockWebSocket.connect(path, null, anyFunction())).called();
+            });
+        }
+
+        const missingSelectors: { name: string; selector?: V1LabelSelector }[] = [
+            { name: 'missing selector' },
+            { name: 'empty selector', selector: {} },
+            { name: 'undefined matchLabels', selector: { matchLabels: undefined } },
+            { name: 'empty matchLabels', selector: { matchLabels: {} } },
+            { name: 'empty matchExpressions', selector: { matchExpressions: [] } },
+            {
+                name: 'empty matchLabels and matchExpressions',
+                selector: { matchLabels: {}, matchExpressions: [] },
+            },
+        ];
+        const invalidExpressions = [
+            {
+                name: 'In with omitted values',
+                expression: { operator: 'In' },
+                message: 'Operator In requires non-empty values',
+            },
+            {
+                name: 'In with empty values',
+                expression: { operator: 'In', values: [] },
+                message: 'Operator In requires non-empty values',
+            },
+            {
+                name: 'NotIn with omitted values',
+                expression: { operator: 'NotIn' },
+                message: 'Operator NotIn requires non-empty values',
+            },
+            {
+                name: 'NotIn with empty values',
+                expression: { operator: 'NotIn', values: [] },
+                message: 'Operator NotIn requires non-empty values',
+            },
+            {
+                name: 'Exists with values',
+                expression: { operator: 'Exists', values: ['prod'] },
+                message: 'Operator Exists does not accept values',
+            },
+            {
+                name: 'DoesNotExist with values',
+                expression: { operator: 'DoesNotExist', values: ['prod'] },
+                message: 'Operator DoesNotExist does not accept values',
+            },
+            {
+                name: 'unsupported operator Gt',
+                expression: { operator: 'Gt', values: ['1'] },
+                message: 'Unsupported label selector operator: Gt',
+            },
+        ];
+        const invalidExpressionKeys = [
+            {
+                name: 'a missing expression key',
+                expression: { operator: 'Exists' } as V1LabelSelectorRequirement,
+            },
+            { name: 'an empty expression key', expression: { key: '', operator: 'Exists' } },
+            { name: 'a whitespace-only expression key', expression: { key: ' \t\n', operator: 'Exists' } },
+        ];
+        const rejectionCases = [
+            ...missingSelectors.map(({ name, selector }) => ({
+                name,
+                selector,
+                message: 'Deployment default/test-deployment has no selector defined',
+            })),
+            ...invalidExpressions.map(({ name, expression, message }) => ({
+                name,
+                selector: {
+                    matchLabels: { app: 'test-app' },
+                    matchExpressions: [{ key: 'env', ...expression }],
+                },
+                message,
+            })),
+            ...[undefined, { app: 'test-app' }].flatMap((matchLabels) =>
+                invalidExpressionKeys.map(({ name, expression }) => ({
+                    name: matchLabels ? `${name} with valid matchLabels` : name,
+                    selector: { matchLabels, matchExpressions: [expression] },
+                    message: 'Label selector expression requires a non-empty key',
+                })),
+            ),
+        ];
+
+        for (const { name, selector, message } of rejectionCases) {
+            it(`should reject ${name} before listing pods or connecting`, async () => {
+                const { portForward, mockCoreApi, mockWebSocket } = setupDeployment(selector);
+
+                await rejects(
+                    portForward.portForwardDeployment(
+                        'default',
+                        'test-deployment',
+                        [8080],
+                        new WritableStreamBuffer(),
+                        null,
+                        new ReadableStreamBuffer(),
+                    ),
+                    { name: 'Error', message },
+                );
+
+                verify(mockCoreApi.listNamespacedPod(anything())).never();
+                verify(mockWebSocket.connect(anything(), anything(), anything())).never();
+            });
+        }
     });
 
     it('should support full kubernetes label selector syntax for services', async () => {
