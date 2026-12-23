@@ -21,17 +21,21 @@ export function loadYaml<T>(data: string, opts?: yaml.LoadOptions): T {
 
 /**
  * Load all Kubernetes objects from YAML.
+ * Empty documents, such as a trailing `---` or one that only holds comments,
+ * are skipped, as kubectl does.
  * @param data - The YAML string to load.
  * @param opts - Optional YAML load options.
  * @returns An array of deserialized Kubernetes objects.
  */
 export function loadAllYaml(data: string, opts?: yaml.LoadOptions): any[] {
-    const ymls = yaml.loadAll(data, null, opts);
-    return ymls.map((yml) => {
-        const obj = yml as KubernetesObject;
-        const type = getSerializationType(obj.apiVersion, obj.kind);
-        return ObjectSerializer.deserialize(yml, type);
-    });
+    return yaml.loadAll(data, null, opts).reduce<any[]>((objs, yml) => {
+        if (yml !== null && yml !== undefined) {
+            const obj = yml as KubernetesObject;
+            const type = getSerializationType(obj.apiVersion, obj.kind);
+            objs.push(ObjectSerializer.deserialize(yml, type));
+        }
+        return objs;
+    }, []);
 }
 
 /**
