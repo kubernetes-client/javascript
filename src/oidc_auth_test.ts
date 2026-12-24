@@ -1,4 +1,4 @@
-import { beforeEach, describe, it } from 'node:test';
+import { afterEach, beforeEach, describe, it } from 'node:test';
 import { notStrictEqual, strictEqual } from 'node:assert';
 import { OutgoingHttpHeaders } from 'node:http';
 import https from 'node:https';
@@ -267,6 +267,99 @@ describe('OIDCAuth', () => {
         });
         strictEqual(opts.headers.Authorization, 'Bearer newToken');
         strictEqual((auth as any).currentTokenExpiration, newExpiration);
+    });
+
+    describe('refresh through the identity provider', () => {
+        const issuer = 'https://idp.example.com';
+        let realFetch: typeof globalThis.fetch;
+        let tokenRequests: number;
+
+        function stubIdp(tokenResponse: () => object): void {
+            tokenRequests = 0;
+            globalThis.fetch = (async (input: string | URL | Request) => {
+                const url = input instanceof Request ? input.url : input.toString();
+                const json = (body: object) =>
+                    new Response(JSON.stringify(body), {
+                        status: 200,
+                        headers: { 'content-type': 'application/json' },
+                    });
+                if (url === `${issuer}/.well-known/openid-configuration`) {
+                    return json({ issuer, token_endpoint: `${issuer}/token` });
+                }
+                if (url === `${issuer}/token`) {
+                    tokenRequests++;
+                    return json(tokenResponse());
+                }
+                return new Response('not found', { status: 404 });
+            }) as typeof globalThis.fetch;
+        }
+
+        function idToken(exp: number): string {
+            const now = Math.floor(Date.now() / 1000);
+            return makeJWT(
+                '{"alg":"RS256"}',
+                { iss: issuer, aud: 'id', sub: 'user', iat: now, exp },
+                'signature',
+            );
+        }
+
+        function oidcUser(refreshToken: string): User {
+            return {
+                authProvider: {
+                    name: 'oidc',
+                    config: {
+                        'id-token': idToken(Math.floor(Date.now() / 1000) - 60),
+                        'client-id': 'id',
+                        'refresh-token': refreshToken,
+                        'idp-issuer-url': issuer,
+                    },
+                },
+            } as User;
+        }
+
+        async function authorize(user: User): Promise<string | undefined> {
+            const headers = {} as OutgoingHttpHeaders;
+            await auth.applyAuthentication(user, { headers } as https.RequestOptions);
+            return headers.Authorization as string | undefined;
+        }
+
+        beforeEach(() => {
+            realFetch = globalThis.fetch;
+        });
+
+        afterEach(() => {
+            globalThis.fetch = realFetch;
+        });
+
+        it('uses a refreshed token until it expires', async () => {
+            const fresh = idToken(Math.floor(Date.now() / 1000) + 3600);
+            stubIdp(() => ({
+                access_token: 'access',
+                token_type: 'Bearer',
+                expires_in: 3600,
+                id_token: fresh,
+                refresh_token: 'rotated',
+            }));
+            const user = oidcUser('refreshtoken');
+
+            strictEqual(await authorize(user), `Bearer ${fresh}`);
+            strictEqual(await authorize(user), `Bearer ${fresh}`);
+            strictEqual(tokenRequests, 1);
+            strictEqual(user.authProvider.config['refresh-token'], 'rotated');
+        });
+
+        it('keeps the refresh token when the provider does not send a new one', async () => {
+            stubIdp(() => ({
+                access_token: 'access',
+                token_type: 'Bearer',
+                expires_in: 3600,
+                id_token: idToken(Math.floor(Date.now() / 1000) + 3600),
+            }));
+            const user = oidcUser('refreshtoken');
+
+            await authorize(user);
+            strictEqual(user.authProvider.config['refresh-token'], 'refreshtoken');
+        });
     });
 
     it('should work with idp-certificate-authority-data', async () => {
