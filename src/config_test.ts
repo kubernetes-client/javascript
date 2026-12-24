@@ -900,6 +900,47 @@ describe('KubeConfig', () => {
             strictEqual(name, users[0].name);
             strictEqual(token, users[0].token);
         });
+        it('should load the token from tokenFile, as kubeconfig names it', () => {
+            mockfs({
+                '/path/to/fake/dir': {
+                    'token.txt': 'token-file-data',
+                },
+            });
+            const users = newUsers([
+                {
+                    name: 'some-name',
+                    user: {
+                        tokenFile: '/path/to/fake/dir/token.txt',
+                    },
+                },
+            ]);
+            mockfs.restore();
+            strictEqual(users[0].token, 'token-file-data');
+        });
+        it('should trim the trailing newline of a token file', () => {
+            mockfs({
+                '/path/to/fake/dir': {
+                    'token.txt': 'token-file-data\n',
+                },
+            });
+            const users = newUsers([
+                {
+                    name: 'some-name',
+                    user: {
+                        tokenFile: '/path/to/fake/dir/token.txt',
+                    },
+                },
+                {
+                    name: 'other-name',
+                    user: {
+                        'token-file': '/path/to/fake/dir/token.txt',
+                    },
+                },
+            ]);
+            mockfs.restore();
+            strictEqual(users[0].token, 'token-file-data');
+            strictEqual(users[1].token, 'token-file-data');
+        });
         it('should load extra auth stuff correctly', () => {
             const authProvider = 'authProvider';
             const certData = 'certData';
