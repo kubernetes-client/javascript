@@ -159,13 +159,18 @@ function userIterator(onInvalidEntry: ActionOnInvalid): (elt: any, i: number, li
     };
 }
 
-function findToken(user: User | undefined): string | undefined {
+// user is the raw kubeconfig entry, so its keys are the kubeconfig field names.
+function findToken(user: any): string | undefined {
     if (user) {
         if (user.token) {
             return user.token;
         }
-        if (user['token-file']) {
-            return fs.readFileSync(user['token-file']).toString();
+        // kubeconfig names the field tokenFile; token-file is kept for configs
+        // that already use it. Like client-go, surrounding whitespace such as
+        // the trailing newline most token files end with is not part of the token.
+        const tokenFile = user.tokenFile ?? user['token-file'];
+        if (tokenFile) {
+            return fs.readFileSync(tokenFile).toString().trim();
         }
     }
 }
