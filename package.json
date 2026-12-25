@@ -86,7 +86,7 @@
         "ts-mockito": "^2.3.1",
         "ts-proto": "^2.12.1",
         "tsx": "^4.21.0",
-        "typescript": "~7.0.2"
+        "typescript": "~7.1.2"
     },
     "overrides": {
         "test-exclude": {
