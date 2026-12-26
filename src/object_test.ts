@@ -670,6 +670,26 @@ describe('KubernetesObject', () => {
             mockAgent.assertNoPendingInterceptors();
         });
 
+        it('should preserve the case of the resource name', async () => {
+            const c = KubernetesObjectApiTest.makeApiClient();
+            const o = {
+                apiVersion: 'rbac.authorization.k8s.io/v1',
+                kind: 'ClusterRole',
+                metadata: {
+                    name: 'example:PodReader',
+                },
+            };
+            const pool = mockAgent.get('https://d.i.y');
+            pool.intercept({ path: '/apis/rbac.authorization.k8s.io/v1', method: 'GET' }).reply(
+                200,
+                resourceBodies.rbac,
+                { headers: { 'content-type': 'application/json' } },
+            );
+            const r = await c.specUriPath(o, 'read');
+            strictEqual(r, '/apis/rbac.authorization.k8s.io/v1/clusterroles/example%3APodReader');
+            mockAgent.assertNoPendingInterceptors();
+        });
+
         it('should handle a variety of resources', async () => {
             const a = [
                 {
