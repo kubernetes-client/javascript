@@ -35,11 +35,14 @@ async function waitForPids(marker: string): Promise<number[]> {
 // the credential parent cannot settle its close event or stop this child.
 const stalledCredential = `
     const { spawn } = require('node:child_process');
-    const { writeFileSync } = require('node:fs');
+    const { renameSync, writeFileSync } = require('node:fs');
     const child = spawn(process.execPath, ['-e',
         "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000)"],
         { stdio: 'inherit' });
-    writeFileSync(process.argv[1], JSON.stringify([process.pid, child.pid]));
+    const marker = process.argv[1];
+    const temporaryMarker = marker + '.tmp';
+    writeFileSync(temporaryMarker, JSON.stringify([process.pid, child.pid]));
+    renameSync(temporaryMarker, marker);
     process.on('SIGTERM', () => {});
     setInterval(() => {}, 1000);
 `;
