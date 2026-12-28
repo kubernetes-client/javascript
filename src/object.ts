@@ -526,7 +526,7 @@ export class KubernetesObjectApi {
             }
             parts.push(encodeURIComponent(String(spec.metadata.name)));
         }
-        return parts.join('/').toLowerCase();
+        return parts.join('/');
     }
 
     /** Return root of API path up to API version. */
