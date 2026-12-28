@@ -319,17 +319,28 @@ export class ListWatch<T extends KubernetesObject> implements ObjectCache<T>, In
         if (!this.isCurrentGeneration(generation)) {
             return;
         }
+        const isReconnect = this.hasConnected;
         this.hasConnected = true;
-        const request = await this.watch.watch(
-            this.path,
-            queryParams,
-            (phase, obj, watchObj) => {
-                if (this.isCurrentGeneration(generation)) {
-                    return this.watchHandler(phase, obj, watchObj);
-                }
-            },
-            (err) => this.doneHandler(err, generation),
-        );
+        let request: AbortController;
+        try {
+            request = await this.watch.watch(
+                this.path,
+                queryParams,
+                (phase, obj, watchObj) => {
+                    if (this.isCurrentGeneration(generation)) {
+                        return this.watchHandler(phase, obj, watchObj);
+                    }
+                },
+                (err) => this.doneHandler(err, generation),
+            );
+        } catch (err) {
+            // The first attempt rejects start(). Nothing awaits a reconnect, so
+            // report the error and retry like any other failed connection.
+            if (!isReconnect) {
+                throw err;
+            }
+            return this.doneHandler(err, generation);
+        }
         if (!this.isCurrentGeneration(generation)) {
             request.abort();
             return;
