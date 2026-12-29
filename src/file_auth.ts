@@ -26,7 +26,9 @@ export class FileAuth implements Authenticator {
 
     private refreshToken(filePath: string): void {
         // TODO make this async?
-        this.token = fs.readFileSync(filePath).toString('utf-8');
+        // Like client-go, surrounding whitespace such as the trailing newline most
+        // token files end with is not part of the token.
+        this.token = fs.readFileSync(filePath).toString('utf-8').trim();
         this.lastRead = new Date();
     }
 
