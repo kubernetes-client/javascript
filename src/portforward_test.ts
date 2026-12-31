@@ -1,5 +1,8 @@
 import { describe, it } from 'node:test';
 import { strictEqual, rejects } from 'node:assert';
+import { PassThrough } from 'node:stream';
+import { setImmediate } from 'node:timers/promises';
+import WebSocket from 'isomorphic-ws';
 import { ReadableStreamBuffer, WritableStreamBuffer } from 'stream-buffers';
 import { anyFunction, anything, capture, instance, mock, verify, when } from 'ts-mockito';
 
@@ -123,6 +126,46 @@ describe('PortForward', () => {
         outputFn(2, buffer);
         strictEqual(osStream.size(), 2046);
         strictEqual(errStream.size(), 2046);
+    });
+
+    it('should drop the port number from every connection when reconnecting', async () => {
+        const kc = new KubeConfig();
+        const fakeWebSocket: WebSocketInterface = mock(WebSocketHandler);
+        const conn = { readyState: WebSocket.OPEN, send: () => {} };
+        when(fakeWebSocket.connect(anything(), null, anyFunction())).thenResolve(
+            conn as unknown as WebSocket.WebSocket,
+        );
+        const portForward = new PortForward(kc, true, instance(fakeWebSocket));
+        const osStream = new WritableStreamBuffer();
+        const errStream = new WritableStreamBuffer();
+        const input = new PassThrough();
+        const portNumber = Buffer.from([0x40, 0x1f]); // 8000, little endian
+
+        await portForward.portForward('ns', 'p', [8000], osStream, errStream, input, 3);
+
+        input.write('first');
+        await setImmediate();
+        const [, , firstOutputFn] = capture(fakeWebSocket.connect).first();
+        firstOutputFn!(0, portNumber);
+        firstOutputFn!(1, portNumber);
+        firstOutputFn!(0, Buffer.from('one'));
+
+        // Writing after the connection is lost opens a second one.
+        conn.readyState = WebSocket.CLOSED;
+        when(fakeWebSocket.connect(anything(), null, anyFunction())).thenCall(async () => {
+            conn.readyState = WebSocket.OPEN;
+            return conn;
+        });
+        input.write('second');
+        await setImmediate();
+        verify(fakeWebSocket.connect(anything(), null, anyFunction())).twice();
+        const [, , secondOutputFn] = capture(fakeWebSocket.connect).last();
+        secondOutputFn!(0, portNumber);
+        secondOutputFn!(1, portNumber);
+        secondOutputFn!(0, Buffer.from('two'));
+
+        strictEqual(osStream.getContentsAsString(), 'onetwo');
+        strictEqual(errStream.size(), 0);
     });
 
     it('should throw with no ports or too many', async () => {
