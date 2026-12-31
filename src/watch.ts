@@ -2,8 +2,11 @@ import { STATUS_CODES } from 'node:http';
 import { createInterface } from 'node:readline';
 import { Readable } from 'node:stream';
 import { fetch } from 'undici';
+import { ApiException } from './api.js';
 import { KubeConfig } from './config.js';
 import { HttpMethod, RequestContext } from './gen/http/http.js';
+import { V1Status } from './gen/index.js';
+import { normalizeResponseHeaders, readStatus } from './util.js';
 
 // Largest delay setTimeout accepts; Node clamps anything larger to 1ms.
 const MAX_TIMEOUT_MS = 2 ** 31 - 1;
@@ -145,11 +148,13 @@ export class Watch {
             } else {
                 const statusText =
                     response.statusText || STATUS_CODES[response.status] || 'Internal Server Error';
-                const error = new Error(statusText) as Error & {
-                    statusCode: number | undefined;
-                };
-                error.statusCode = response.status;
-                throw error;
+                const status = await readStatus(response);
+                throw new ApiException<V1Status | undefined>(
+                    response.status,
+                    status?.message ?? statusText,
+                    status,
+                    normalizeResponseHeaders(response),
+                );
             }
         } catch (err) {
             doneCallOnce(err);
