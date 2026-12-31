@@ -12,6 +12,16 @@ const MAGIC_PREFIX = Uint8Array.from([0x6b, 0x38, 0x73, 0x00]);
 const PROTO_MEDIA_TYPE = 'application/vnd.kubernetes.protobuf';
 
 describe('ProtoClient', () => {
+    it('constructs protobuf messages from exact partial inputs', () => {
+        const partial = { typeMeta: { kind: 'Pod' } };
+        strictEqual(Unknown.fromPartial(partial).typeMeta?.kind, 'Pod');
+
+        // @ts-expect-error unknown top-level properties are rejected
+        Unknown.fromPartial({ unexpected: true });
+        // @ts-expect-error unknown nested properties are rejected
+        Unknown.fromPartial({ typeMeta: { unexpected: true } });
+    });
+
     it('decodes regular protobuf object responses', async () => {
         const expectedBody = 'hello-proto';
         const responseBody = wrapUnknown({
