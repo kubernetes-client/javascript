@@ -33,7 +33,10 @@ class OidcClient implements Client {
         return {
             id_token: newToken.id_token,
             refresh_token: newToken.refresh_token,
-            expires_at: newToken.expiresIn(),
+            // The ID token is what is sent to the API server, so its exp claim (seconds since the
+            // epoch) decides when to refresh again. expiresIn() is the access token's remaining
+            // lifetime in seconds, not a point in time.
+            expires_at: newToken.id_token ? OpenIDConnectAuth.expirationFromToken(newToken.id_token) : 0,
         } as Token;
     }
 }
@@ -121,7 +124,10 @@ export class OpenIDConnectAuth implements Authenticator {
             const client = overrideClient ? overrideClient : await this.getClient(user);
             const newToken = await client.refresh(user.authProvider.config['refresh-token']);
             user.authProvider.config['id-token'] = newToken.id_token;
-            user.authProvider.config['refresh-token'] = newToken.refresh_token;
+            // A provider that doesn't rotate refresh tokens leaves refresh_token out of the response.
+            if (newToken.refresh_token) {
+                user.authProvider.config['refresh-token'] = newToken.refresh_token;
+            }
             this.currentTokenExpiration = newToken.expires_at;
         }
         return user.authProvider.config['id-token'];
@@ -207,7 +213,7 @@ export class OpenIDConnectAuth implements Authenticator {
 
             // Use customFetch for discovery and subsequent requests
             configuration = await oidc.discovery(
-                user.authProvider.config['idp-issuer-url'],
+                new URL(user.authProvider.config['idp-issuer-url']),
                 user.authProvider.config['client-id'],
                 undefined,
                 undefined,
@@ -215,7 +221,7 @@ export class OpenIDConnectAuth implements Authenticator {
             );
         } else {
             configuration = await oidc.discovery(
-                user.authProvider.config['idp-issuer-url'],
+                new URL(user.authProvider.config['idp-issuer-url']),
                 user.authProvider.config['client-id'],
             );
         }
