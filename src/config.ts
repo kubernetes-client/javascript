@@ -787,11 +787,6 @@ export class KubeConfig implements SecurityAuthentication {
             opts.minVersion = this.tlsMinVersion;
         }
         const cluster = this.getCurrentCluster();
-        const user = this.getCurrentUser();
-        if (!user) {
-            return;
-        }
-
         if (cluster != null && cluster.skipTLSVerify) {
             opts.rejectUnauthorized = false;
         }
@@ -802,6 +797,11 @@ export class KubeConfig implements SecurityAuthentication {
         const ca = cluster != null ? bufferFromFileOrString(cluster.caFile, cluster.caData) : null;
         if (ca) {
             opts.ca = ca;
+        }
+
+        const user = this.getCurrentUser();
+        if (!user) {
+            return;
         }
         const cert = bufferFromFileOrString(user.certFile, user.certData);
         if (cert) {
