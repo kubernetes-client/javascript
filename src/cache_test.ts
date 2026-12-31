@@ -1,5 +1,5 @@
 import { describe, it, type TestContext } from 'node:test';
-import { deepStrictEqual, notStrictEqual, ok, strictEqual, throws } from 'node:assert';
+import { deepStrictEqual, notStrictEqual, ok, rejects, strictEqual, throws } from 'node:assert';
 import mock from 'ts-mockito';
 
 import { V1Namespace, V1NamespaceList, V1ObjectMeta, V1Pod, V1PodList, V1ListMeta } from './api.js';
@@ -1150,6 +1150,83 @@ describe('ListWatchCache', () => {
             fakeWatch.watch(mock.anything(), mock.anything(), mock.anything(), mock.anything()),
         ).once();
         strictEqual(errorEmitted, true);
+    });
+
+    it('should emit an error and retry when a reconnect cannot start the watch', async () => {
+        const fakeWatch = mock.mock(Watch);
+        const listFn: ListPromise<V1Pod> = async () =>
+            ({ metadata: { resourceVersion: '12345' }, items: [] }) as V1PodList;
+        const error = Object.assign(new Error('no such file or directory'), { code: 'ENOENT' });
+        mock.when(fakeWatch.watch(mock.anything(), mock.anything(), mock.anything(), mock.anything()))
+            .thenResolve(new AbortController())
+            .thenReject(error)
+            .thenResolve(new AbortController());
+
+        const delays: number[] = [];
+        const informer = new ListWatch(
+            '/some/path',
+            mock.instance(fakeWatch),
+            listFn,
+            false,
+            undefined,
+            undefined,
+            {
+                delayFn: async (ms: number) => {
+                    delays.push(ms);
+                },
+                randFn: () => 0,
+            },
+        );
+        const errors: any[] = [];
+        informer.on('error', (err) => errors.push(err));
+        await informer.start();
+
+        const [, , , doneHandler] = mock.capture(fakeWatch.watch).last();
+        await doneHandler(null);
+
+        deepStrictEqual(errors, [error]);
+        strictEqual(delays.length, 1);
+        mock.verify(
+            fakeWatch.watch(mock.anything(), mock.anything(), mock.anything(), mock.anything()),
+        ).thrice();
+    });
+
+    it('should not retry a failed reconnect after the informer is stopped', async () => {
+        const fakeWatch = mock.mock(Watch);
+        const listFn: ListPromise<V1Pod> = async () =>
+            ({ metadata: { resourceVersion: '12345' }, items: [] }) as V1PodList;
+        mock.when(fakeWatch.watch(mock.anything(), mock.anything(), mock.anything(), mock.anything()))
+            .thenResolve(new AbortController())
+            .thenReject(new Error('no such file or directory'));
+
+        const informer = new ListWatch('/some/path', mock.instance(fakeWatch), listFn, false);
+        let errorCalls = 0;
+        informer.on('error', () => {
+            errorCalls++;
+            informer.stop();
+        });
+        await informer.start();
+
+        const [, , , doneHandler] = mock.capture(fakeWatch.watch).last();
+        await doneHandler(null);
+
+        strictEqual(errorCalls, 1);
+        mock.verify(
+            fakeWatch.watch(mock.anything(), mock.anything(), mock.anything(), mock.anything()),
+        ).twice();
+    });
+
+    it('should reject start() when the first watch cannot be started', async () => {
+        const fakeWatch = mock.mock(Watch);
+        const listFn: ListPromise<V1Pod> = async () =>
+            ({ metadata: { resourceVersion: '12345' }, items: [] }) as V1PodList;
+        const error = new Error('no such file or directory');
+        mock.when(
+            fakeWatch.watch(mock.anything(), mock.anything(), mock.anything(), mock.anything()),
+        ).thenReject(error);
+
+        const informer = new ListWatch('/some/path', mock.instance(fakeWatch), listFn, false);
+        await rejects(informer.start(), error);
     });
 
     it('should not re-list if the watch can be restarted from the latest resourceVersion', async () => {
