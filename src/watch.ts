@@ -48,17 +48,18 @@ export class Watch {
         this.requestTimeoutMs = requestTimeoutMs;
     }
 
-    // Watch the resource and call provided callback with parsed json object
-    // upon event received over the watcher connection.
-    //
-    // "done" callback is called either when connection is closed or when there
-    // is an error. In either case, watcher takes care of properly closing the
-    // underlaying connection so that it doesn't leak any resources.
+    /**
+     * Watch a resource and deliver parsed events to `callback`. Pass `options.signal` to cancel
+     * during authentication, while waiting for response headers, or after the stream opens.
+     * Caller cancellation reports the signal's reason to `done` once. Other authentication
+     * failures reject the promise. The returned controller can still stop an established watch.
+     */
     public async watch(
         path: string,
         queryParams: Record<string, string | number | boolean | undefined>,
         callback: (phase: string, apiObj: any, watchObj?: any) => void,
         done: (err: any) => void,
+        options: { signal?: AbortSignal } = {},
     ): Promise<AbortController> {
         const cluster = this.config.getCurrentCluster();
         if (!cluster) {
@@ -74,6 +75,8 @@ export class Watch {
         }
 
         const controller = new AbortController();
+        const callerSignal = options.signal;
+        const signal = callerSignal ? AbortSignal.any([callerSignal, controller.signal]) : controller.signal;
 
         let timedOut: boolean = false;
         let timer: NodeJS.Timeout | undefined;
@@ -94,16 +97,15 @@ export class Watch {
             timer.unref();
         };
 
-        const ctx = new RequestContext(watchURL.toString(), HttpMethod.GET);
-        await this.config.applySecurityAuthentication(ctx);
-
         let doneCalled: boolean = false;
         const doneCallOnce = (err: any) => {
             if (!doneCalled) {
                 doneCalled = true;
                 clearTimer();
                 controller.abort();
-                if (err && timedOut) {
+                if (callerSignal?.aborted) {
+                    done(signal.reason);
+                } else if (err && timedOut) {
                     done(new DOMException('The operation was aborted due to timeout', 'TimeoutError'));
                 } else {
                     done(err);
@@ -111,13 +113,27 @@ export class Watch {
             }
         };
 
+        const ctx = new RequestContext(watchURL.toString(), HttpMethod.GET);
+        ctx.setSignal(signal);
+        try {
+            signal.throwIfAborted();
+            await this.config.applySecurityAuthentication(ctx);
+            signal.throwIfAborted();
+        } catch (err) {
+            if (!signal.aborted) {
+                throw err;
+            }
+            doneCallOnce(signal.reason);
+            return controller;
+        }
+
         try {
             resetTimer();
             const response = await fetch(watchURL, {
                 method: 'GET',
                 headers: ctx.getHeaders(),
                 dispatcher: ctx.getDispatcher(),
-                signal: controller.signal,
+                signal,
             });
 
             if (response.status === 200) {
