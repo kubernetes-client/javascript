@@ -87,4 +87,26 @@ describe('FileAuth', () => {
         strictEqual(opts.headers.Authorization, `Bearer ${token}`);
         mockfs.restore();
     });
+    it('should trim the trailing newline of the token file', async () => {
+        const auth = new FileAuth();
+        mockfs({
+            '/path/to/fake/dir': {
+                'token.txt': 'test\n',
+            },
+        });
+        const user = {
+            authProvider: {
+                config: {
+                    tokenFile: '/path/to/fake/dir/token.txt',
+                },
+            },
+        } as User;
+
+        const opts = {} as https.RequestOptions;
+        opts.headers = {} as OutgoingHttpHeaders;
+
+        await auth.applyAuthentication(user, opts);
+        mockfs.restore();
+        strictEqual(opts.headers.Authorization, 'Bearer test');
+    });
 });
