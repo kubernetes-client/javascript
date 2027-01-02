@@ -6,6 +6,8 @@ import { User } from './config_types.js';
 
 export class FileAuth implements Authenticator {
     private token: string | null = null;
+    // The file that token was read from.
+    private tokenFile: string | null = null;
     private lastRead: Date | null = null;
 
     public isAuthProvider(user: User): boolean {
@@ -13,11 +15,11 @@ export class FileAuth implements Authenticator {
     }
 
     public async applyAuthentication(user: User, opts: https.RequestOptions): Promise<void> {
-        if (this.token == null) {
-            this.refreshToken(user.authProvider.config.tokenFile);
-        }
-        if (this.isTokenExpired()) {
-            this.refreshToken(user.authProvider.config.tokenFile);
+        const tokenFile = user.authProvider.config.tokenFile;
+        // One instance serves every user of a KubeConfig, so the cached token is
+        // only valid for the file it was read from.
+        if (this.token == null || this.tokenFile !== tokenFile || this.isTokenExpired()) {
+            this.refreshToken(tokenFile);
         }
         if (this.token) {
             opts.headers!['Authorization'] = `Bearer ${this.token}`;
@@ -29,6 +31,7 @@ export class FileAuth implements Authenticator {
         // Like client-go, surrounding whitespace such as the trailing newline most
         // token files end with is not part of the token.
         this.token = fs.readFileSync(filePath).toString('utf-8').trim();
+        this.tokenFile = filePath;
         this.lastRead = new Date();
     }
 
